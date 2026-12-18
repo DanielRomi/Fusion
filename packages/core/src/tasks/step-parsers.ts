@@ -164,9 +164,18 @@ export class StepParserRegistry {
 /**
  * Parse `### Step N:` headings into the task step list (step-inversion U1).
  *
- * Backward compatibility is exact: an UNannotated heading parses byte-identically
- * to the legacy regex `^###\s+Step\s+\d+[^:]*:\s*(.+)$` (name = text after the
- * first colon, trimmed).
+ * Backward compatibility is exact for a well-formed heading: an UNannotated heading
+ * parses byte-identically to the legacy regex `^###\s+Step\s+\d+[^:]*:\s*(.+)$`
+ * (name = text after the first colon, trimmed).
+ *
+ * A step heading is one line: `###`, spaces or tabs, `Step`, spaces or tabs, the
+ * number, a colon. A heading with no colon after the number (for example
+ * `### Step 1 - Title`) is NOT a step heading. The legacy pattern used `[^:]*`,
+ * `\s+` and `\s*`, which all match line breaks, so a heading like that used to
+ * match across lines and capture the text after the next colon anywhere in the
+ * plan (a code fence, a table row, a path fragment) as its step name.
+ * `[^:\n]*` and `[ \t]*` keep every match on one line, so a colon-less heading
+ * yields no step at all instead of running nonsense steps.
  *
  * The annotation `### Step N (depends: 1,2): Title` is parsed explicitly (the
  * legacy regex breaks on the colon inside `depends:`): depends values are
@@ -183,11 +192,10 @@ export class StepParserRegistry {
  */
 export function parseStepHeadings(content: string): TaskStep[] {
   const steps: TaskStep[] = [];
-  // Legacy matcher — UNCHANGED from the original implementation, so unannotated
-  // headings (and every legacy edge case, including `[^:]*` spanning newlines)
-  // parse byte-identically. The full match (`m[0]`) is re-inspected only to layer
-  // the `(depends: …)` annotation on top.
-  const stepRegex = /^###\s+Step\s+\d+[^:]*:\s*(.+)$/gm;
+  // Matcher — one line per heading: `[^:\n]*` and `[ \t]*` never cross a line
+  // break, so a colon-less heading yields no match. The full match (`m[0]`) is
+  // re-inspected only to layer the `(depends: …)` annotation on top.
+  const stepRegex = /^###[ \t]+Step[ \t]+\d+[^:\n]*:[ \t]*(.+)$/gm;
   // Well-formed annotation form: `### Step N (depends: …): name`.
   const annotatedRegex = /^###\s+Step\s+\d+\s*\(depends:\s*([^)]*)\)\s*:\s*([^\n]+)$/;
 
