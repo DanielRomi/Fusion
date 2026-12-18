@@ -141,6 +141,7 @@ export function buildExecuteWorkflowGraphDeps(host: any): any {
     ...facadeFields(host, [
       "activeWorkflowGraphAbortControllers", "workflowAgentCapacity", "activeWorkflowAuthorities",
       "activeWorkflowPrincipals", "graphColumnAgentResolver", "graphExecuteSelfRequeued",
+      "stuckSessionInPlaceResume",
       "graphRethinkNarrations", "graphRouting", "graphSeamGoverningNodeId", "graphSeamSkillName",
       "graphSeamThinkingLevel", "graphStepActiveContext", "graphStepRunOnce", "graphStepSessionPinned",
       "graphToolFailureRunCursors", "graphUnattendedRuns", "outerConcurrencyClaims",
@@ -176,6 +177,7 @@ export function buildHandleGraphFailureDeps(host: any): any {
       "graphToolFailureRunCursors", "pausedAborted", "pausedAbortProvenance", "userCanceledTaskIds",
       "executing", "resumingUnpaused", "activeSessions", "activeStepExecutors",
       "activeWorkflowStepSessions", "activeCliTaskSessions", "activeWorkflowGraphAbortControllers",
+      "stuckSessionInPlaceResume",
     ]),
     ...facadeMethods(host, [
       "getRunContextFor", "clearCompletedTaskWatchdog", "clearPausedAborted", "execute",
@@ -277,7 +279,7 @@ export function buildRunImplementationDeps(
       "branchConflictErrorCount", "pausedAborted", "userCanceledTaskIds", "tokenCapDetector",
       "activeSessions", "activeWorktrees", "activeWorkflowGraphAbortControllers", "currentRunContexts",
       "activeWorkflowPrincipals", "effectiveColumnAgentByTask", "graphSeamThinkingLevel", "graphSeamSkillName",
-      "graphStepSessionPinned", "outerConcurrencyClaims",
+      "graphStepSessionPinned", "stuckSessionInPlaceResume", "outerConcurrencyClaims",
     ]),
     ...facadeMethods(host, [
       "getRunContextFor", "persistTokenUsage", "markGraphExecuteSelfRequeued", "clearPausedAborted",
@@ -412,7 +414,7 @@ export function buildMarkStuckAbortedDeps(host: any): any {
     ...facadeFields(host, [
       "store", "rootDir",
       "activeStepExecutors", "stuckAborted", "executing",
-      "activeWorktrees", "loopRecoveryState",
+      "activeWorktrees", "loopRecoveryState", "stuckSessionInPlaceResume", "graphRouting",
     ]),
     ...facadeMethods(host, [
       "resolveResumeLanes", "getWorktreePath", "terminateAllChildren",
