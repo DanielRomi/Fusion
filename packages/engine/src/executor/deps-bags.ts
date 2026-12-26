@@ -178,6 +178,7 @@ export function buildHandleGraphFailureDeps(host: any): any {
       "executing", "resumingUnpaused", "activeSessions", "activeStepExecutors",
       "activeWorkflowStepSessions", "activeCliTaskSessions", "activeWorkflowGraphAbortControllers",
       "stuckSessionInPlaceResume",
+      "rerouteFailedNoVerdictPreMergeReview",
     ]),
     ...facadeMethods(host, [
       "getRunContextFor", "clearCompletedTaskWatchdog", "clearPausedAborted", "execute",
