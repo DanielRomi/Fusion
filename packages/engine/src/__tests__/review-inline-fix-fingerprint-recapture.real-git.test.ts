@@ -141,6 +141,30 @@ beforeEach(() => {
   });
 });
 
+async function reviewFixture(workspace = false) {
+  const repo = await repository();
+  const subject = {
+    id: "FN-9234", title: "Review fixes", description: "Review fixtures", column: "in-review",
+    worktree: workspace ? undefined : repo.directory, baseCommitSha: repo.base,
+    ...(workspace ? { workspaceWorktrees: { app: { worktreePath: repo.directory } } } : {}),
+    dependencies: [], steps: [], currentStep: 0, log: [], workflowStepResults: [],
+  } as any;
+  const store = {
+    getTask: vi.fn(async () => subject), logEntry: vi.fn(async () => undefined), appendAgentLog: vi.fn(async () => undefined),
+    isBackendMode: vi.fn(() => false),
+  } as any;
+  const deps = {
+    store, rootDir: repo.directory, options: {}, activePlanningWorkflowSessions: new Set(),
+    activeWorkflowStepSessions: new Map(), getRunContextFor: () => undefined,
+    captureModifiedFiles: async () => [], createSpawnAgentTool: () => undefined, sharedWorkerTools: {},
+    deleteActiveWorkflowStepSession: () => undefined, getAssignedAgentRuntimeConfig: () => undefined,
+    getAuthoritativeAssignedAgent: async () => undefined, readTaskArtifact: async () => "# Approved task\n",
+    resolveInstructionsForRole: async () => "", resolveMcpServers: async () => [],
+    setActiveWorkflowStepSession: () => undefined,
+  } as any;
+  return { repo, subject, deps };
+}
+
 describe("inline review fingerprint recapture", () => {
   it("executes, persists, gates, reroutes, and converges a reviewer inline fix without mutating its sibling lane", async () => {
     const repo = await repository();
@@ -247,5 +271,62 @@ describe("inline review fingerprint recapture", () => {
     const reusable = await executeWorkflowStep(deps, converged, codeReviewStep(), repo.directory, {});
     expect(reusable).toMatchObject({ reviewInputFingerprint: descriptor.diff.fingerprint, reviewedCommitSha: postFixHead });
     expect(agentSession.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("recaptures an in-session commit amend and still refuses a change after the review completes", async () => {
+    const { repo, subject, deps } = await reviewFixture();
+    installReviewer(async () => {
+      await writeFile(join(repo.directory, "app.txt"), "amended in review\n");
+      await git(repo.directory, ["add", "app.txt"]);
+      await git(repo.directory, ["commit", "--amend", "--no-edit"]);
+      return JSON.stringify({ verdict: "APPROVE", notes: "Amended the single commit during review." });
+    });
+    const outcome = await executeWorkflowStep(deps, subject, codeReviewStep(), repo.directory, {});
+    const amendedHead = (await git(repo.directory, ["rev-parse", "HEAD"])).stdout.trim();
+    const amendedDiff = (await git(repo.directory, ["diff", "--binary", `${repo.base}..${amendedHead}`])).stdout;
+    const amendedFingerprint = createHash("sha256").update(amendedDiff).digest("hex");
+    expect(amendedHead).not.toBe(repo.reviewed);
+    expect(outcome).toMatchObject({
+      success: true,
+      verdict: "APPROVE",
+      reviewInputFingerprint: amendedFingerprint,
+      reviewedCommitSha: amendedHead,
+    });
+    expect(deps.store.logEntry).toHaveBeenCalledWith(subject.id, expect.stringContaining("rewritten-in-review"));
+
+    const required = new Set(["code-review"]);
+    const live = {
+      ...subject,
+      autoMerge: true,
+      branch: "fusion/fn-9234",
+      workflowStepResults: [{
+        workflowStepId: "code-review",
+        workflowStepName: "Code Review",
+        phase: "pre-merge",
+        status: "passed",
+        verdict: outcome.verdict,
+        reviewKind: "code",
+        reviewInputFingerprint: outcome.reviewInputFingerprint,
+        reviewedCommitSha: outcome.reviewedCommitSha,
+        completedAt: "2026-09-01T00:01:00.000Z",
+      }],
+    } as any;
+    const descriptor = { kind: "singular", diff: { state: "fingerprint", fingerprint: amendedFingerprint } } as any;
+    expect(evaluatePreMergeApprovals(live, { requiredPreMergeStepIds: required, mergeContent: descriptor })).toEqual([
+      { workflowStepId: "code-review", state: "approved" },
+    ]);
+    expect(getTaskMergeBlocker(live, { requiredPreMergeStepIds: required, mergeContent: descriptor })).toBeUndefined();
+
+    await writeFile(join(repo.directory, "app.txt"), "changed after review\n");
+    await git(repo.directory, ["add", "app.txt"]);
+    await git(repo.directory, ["commit", "-m", "post-review change"]);
+    const postHead = (await git(repo.directory, ["rev-parse", "HEAD"])).stdout.trim();
+    const postDiff = (await git(repo.directory, ["diff", "--binary", `${repo.base}..${postHead}`])).stdout;
+    const postDescriptor = { kind: "singular", diff: { state: "fingerprint", fingerprint: createHash("sha256").update(postDiff).digest("hex") } } as any;
+    expect(evaluatePreMergeApprovals(live, { requiredPreMergeStepIds: required, mergeContent: postDescriptor })).toEqual([
+      { workflowStepId: "code-review", state: "stale-content" },
+    ]);
+    expect(getTaskMergeBlocker(live, { requiredPreMergeStepIds: required, mergeContent: postDescriptor }))
+      .toBe("task has a pre-merge approval recorded against different content");
   });
 });
